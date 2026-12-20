@@ -1,1 +1,17 @@
-
+{
+"name": "Build Louder APK",
+"on": {"push": {"branches": ["main"]}, "workflow_dispatch": {}},
+"permissions": {"contents": "write"},
+"jobs": {"build": {"runs-on": "ubuntu-latest", "steps": [
+{"uses": "actions/checkout@v4"},
+{"name": "Unpack project (first run only)", "run": "if [ ! -f pubspec.yaml ] && [ -f louder-flutter.zip ]; then\n  unzip -q louder-flutter.zip\n  cp -r louder/. .\n  rm -rf louder louder-flutter.zip\n  echo FIRST_RUN=1 >> \"$GITHUB_ENV\"\nfi"},
+{"uses": "actions/setup-java@v4", "with": {"distribution": "temurin", "java-version": "17"}},
+{"uses": "subosito/flutter-action@v2", "with": {"flutter-version": "3.24.5", "channel": "stable", "cache": true}},
+{"name": "Create Android files (first run only)", "run": "if [ ! -d android ]; then\n  mkdir /tmp/bak && cp -r lib pubspec.yaml README.md /tmp/bak/\n  flutter create . --platforms=android --org com.louder --project-name louder\n  rm -rf lib test && cp -r /tmp/bak/lib lib\n  cp /tmp/bak/pubspec.yaml pubspec.yaml\n  M=android/app/src/main/AndroidManifest.xml\n  sed -i 's|<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">|&\\n    <uses-permission android:name=\"android.permission.INTERNET\"/>|' $M\n  sed -i 's|android:label=\"louder\"|android:label=\"Louder\"|' $M\nfi"},
+{"run": "flutter pub get"},
+{"name": "Save project files to repo (first run only)", "if": "env.FIRST_RUN == '1'", "run": "git config user.name github-actions\ngit config user.email actions@users.noreply.github.com\ngit add -A\ngit commit -m 'Add Louder Flutter project'\ngit push"},
+{"run": "flutter build apk --release"},
+{"run": "cp build/app/outputs/flutter-apk/app-release.apk louder.apk"},
+{"uses": "softprops/action-gh-release@v2", "with": {"tag_name": "v${{ github.run_number }}", "name": "Louder build ${{ github.run_number }}", "files": "louder.apk"}}
+]}}
+}
