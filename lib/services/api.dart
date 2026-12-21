@@ -1,30 +1,107 @@
+import 'dart:math';
 import '../models.dart';
 
-/// Switch [useMock] to false once the backend (see louder-backend-design.md) is running.
-const bool useMock = true;
-const String baseUrl = 'https://api.louder.example'; // TODO: your server
+const kPacks = [
+  CoinPack(1, 50, 0, 4900),
+  CoinPack(2, 120, 10, 9900),
+  CoinPack(3, 300, 40, 24900),
+  CoinPack(4, 700, 120, 49900),
+];
 
-class Api {
-  // final Dio _dio = Dio(BaseOptions(baseUrl: baseUrl));
+class ApiError implements Exception {
+  final String message;
+  ApiError(this.message);
+  @override
+  String toString() => message;
+}
 
-  Future<List<Host>> hosts({String? language}) async {
-    if (useMock) {
-      await Future.delayed(const Duration(milliseconds: 400));
-      const all = [
-        Host('1', 'Priya', 6, 4.9, ['Tamil', 'English']),
-        Host('2', 'Kavya', 8, 4.8, ['Tamil', 'Hindi']),
-        Host('3', 'Meena', 5, 4.7, ['Tamil']),
-        Host('4', 'Divya', 10, 5.0, ['Tamil', 'English']),
-      ];
-      return language == null ? all : all.where((h) => h.languages.contains(language)).toList();
-    }
-    // final r = await _dio.get('/hosts', queryParameters: {'online': true, 'lang': language});
-    // return (r.data as List).map((e) => Host.fromJson(e)).toList();
-    throw UnimplementedError();
+abstract class Api {
+  Future<Me> me();
+  Future<List<Host>> hosts(String? lang);
+  Future<void> topUp(CoinPack p);
+  Future<List<LogItem>> history();
+  Future<void> setOnline(bool on);
+  Future<List<int>> payouts();
+  Future<void> withdraw();
+  Future<CallArgs> startCall(Host h, bool video);
+  Future<IncomingCall?> incoming();
+  Future<CallArgs> acceptCall(IncomingCall c);
+  Future<void> declineCall(IncomingCall c);
+  Future<void> logout();
+}
+
+/// Demo mode: fake data kept in memory. Used while kBaseUrl is empty.
+class MockApi implements Api {
+  int coins = 120, earn = 0, today = 0;
+  final List<LogItem> log = [];
+  final List<int> paid = [];
+  static const _hosts = [
+    Host('1', 'Priya', 6, 4.9, ['Tamil', 'English']),
+    Host('2', 'Kavya', 8, 4.8, ['Tamil', 'Hindi']),
+    Host('3', 'Meena', 5, 4.7, ['Tamil']),
+    Host('4', 'Divya', 10, 5.0, ['Tamil', 'English']),
+  ];
+
+  @override
+  Future<Me> me() async => Me('Demo', coins, earn, today);
+
+  @override
+  Future<List<Host>> hosts(String? lang) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    return lang == null ? _hosts : _hosts.where((h) => h.languages.contains(lang)).toList();
   }
 
-  List<CoinPack> packs() => const [
-        CoinPack(50, 0, 4900), CoinPack(120, 10, 9900),
-        CoinPack(300, 40, 24900), CoinPack(700, 120, 49900),
-      ];
+  @override
+  Future<void> topUp(CoinPack p) async {
+    coins += p.coins + p.bonus;
+  }
+
+  @override
+  Future<List<LogItem>> history() async => List.of(log);
+
+  @override
+  Future<void> setOnline(bool on) async {}
+
+  @override
+  Future<List<int>> payouts() async => List.of(paid);
+
+  @override
+  Future<void> withdraw() async {
+    if (earn < 4000) throw ApiError('Minimum withdrawal is ₹40');
+    paid.insert(0, earn ~/ 100);
+    earn = 0;
+  }
+
+  @override
+  Future<CallArgs> startCall(Host h, bool video) async {
+    if (coins < h.coinsPerMin * 2) throw ApiError('Not enough coins. Recharge to call.');
+    return CallArgs(callId: 'mock', name: h.name, video: video, asHost: false, rate: h.coinsPerMin);
+  }
+
+  @override
+  Future<IncomingCall?> incoming() async => null;
+
+  @override
+  Future<CallArgs> acceptCall(IncomingCall c) async =>
+      CallArgs(callId: 'mock', name: c.caller, video: c.video, asHost: true, rate: 6);
+
+  @override
+  Future<void> declineCall(IncomingCall c) async {}
+
+  @override
+  Future<void> logout() async {}
+
+  void finishMock(CallArgs a, int seconds) {
+    final minutes = max(1, (seconds / 60).ceil());
+    if (a.asHost) {
+      final e = minutes * a.rate * 50;
+      earn += e;
+      today += e;
+      log.insert(0, LogItem(a.name, '$minutes min', '+₹${e ~/ 100}'));
+    } else {
+      final cost = minutes * a.rate;
+      coins = max(0, coins - cost);
+      log.insert(0, LogItem(a.name, '$minutes min', '−$cost coins'));
+    }
+  }
 }

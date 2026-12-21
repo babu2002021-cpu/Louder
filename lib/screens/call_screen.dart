@@ -3,46 +3,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../models.dart';
-import '../services/call_service.dart';
+import '../services/api.dart';
 import '../state.dart';
 import '../theme.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
-  final Host host;
-  final bool video, asHost;
-  const CallScreen({super.key, required this.host, required this.video, this.asHost = false});
+  final CallArgs args;
+  const CallScreen({super.key, required this.args});
   @override
   ConsumerState<CallScreen> createState() => _CallScreenState();
 }
 
 class _CallScreenState extends ConsumerState<CallScreen> {
-  final _svc = CallService();
   Timer? _t;
   int sec = 0;
-  bool muted = false;
+  bool muted = false, speaker = false;
 
   @override
   void initState() {
     super.initState();
-    // Production: await _svc.join(url: livekitUrl, token: tokenFromServer, video: widget.video);
     _t = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => sec++));
-  }
-
-  int get minutes => (sec / 60).ceil().clamp(1, 9999);
-  String get clock => '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
-
-  Future<void> _end() async {
-    _t?.cancel();
-    await _svc.leave();
-    final amount = minutes * widget.host.coinsPerMin;
-    // Demo-only. In production the server bills each minute and pushes balance.updated.
-    if (widget.asHost) {
-      ref.read(earningsProvider.notifier).state += amount ~/ 2;
-    } else {
-      final c = ref.read(coinsProvider);
-      ref.read(coinsProvider.notifier).state = (c - amount).clamp(0, 1 << 30);
-    }
-    if (mounted) context.pop();
   }
 
   @override
@@ -51,33 +31,49 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     super.dispose();
   }
 
+  String get clock => '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
+
+  void _end() {
+    _t?.cancel();
+    final api = ref.read(apiProvider);
+    if (api is MockApi) api.finishMock(widget.args, sec);
+    context.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cost = minutes * widget.host.coinsPerMin;
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.5), radius: 1, colors: [C.blue, C.navy])),
-        child: SafeArea(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            CircleAvatar(radius: 64, backgroundColor: C.blue, child: Text(widget.host.name[0], style: const TextStyle(fontSize: 48))),
-            const SizedBox(height: 16),
-            Text(widget.host.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-            Text(clock, style: const TextStyle(color: C.muted, fontSize: 15)),
-            const SizedBox(height: 14),
-            Chip(label: Text(widget.asHost ? '₹${cost ~/ 2} earned' : '$cost coins used', style: const TextStyle(color: Color(0xFFFDE68A)))),
-            const SizedBox(height: 40),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton.filledTonal(
-                iconSize: 28, onPressed: () { setState(() => muted = !muted); _svc.setMuted(muted); },
-                icon: Icon(muted ? Icons.mic_off : Icons.mic),
+    final a = widget.args;
+    final minutes = sec == 0 ? 1 : (sec / 60).ceil();
+    final meter = a.asHost ? '₹${minutes * a.rate * 50 ~/ 100} earned' : '${minutes * a.rate} coins used';
+    Widget ctl(IconData i, bool on, VoidCallback f) =>
+        RoundBtn(icon: i, bg: on ? Colors.white : Colors.white.withOpacity(.14), fg: on ? C.navy : Colors.white, size: 60, onTap: f);
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.4), radius: 1, colors: [C.blue, C.navy])),
+          child: SafeArea(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              PulseAvatar(name: a.name),
+              const SizedBox(height: 14),
+              Text(a.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+              Text(clock, style: const TextStyle(color: Color(0xFFBFD0FF), fontSize: 15)),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                decoration: BoxDecoration(color: Colors.white.withOpacity(.10), borderRadius: BorderRadius.circular(99)),
+                child: Text(meter, style: const TextStyle(color: Color(0xFFFDE68A), fontWeight: FontWeight.w600, fontSize: 12)),
               ),
-              const SizedBox(width: 24),
-              IconButton.filled(
-                iconSize: 34, style: IconButton.styleFrom(backgroundColor: const Color(0xFFE5484D), padding: const EdgeInsets.all(18)),
-                onPressed: _end, icon: const Icon(Icons.call_end),
-              ),
+              const SizedBox(height: 46),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                ctl(muted ? Icons.mic_off_rounded : Icons.mic_rounded, muted, () => setState(() => muted = !muted)),
+                const SizedBox(width: 22),
+                RoundBtn(icon: Icons.call_end_rounded, bg: C.red, fg: Colors.white, size: 72, onTap: _end),
+                const SizedBox(width: 22),
+                ctl(Icons.volume_up_rounded, speaker, () => setState(() => speaker = !speaker)),
+              ]),
             ]),
-          ]),
+          ),
         ),
       ),
     );

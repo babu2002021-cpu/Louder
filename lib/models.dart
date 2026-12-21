@@ -6,11 +6,39 @@ class Host {
   const Host(this.id, this.name, this.coinsPerMin, this.rating, this.languages);
 
   factory Host.fromJson(Map<String, dynamic> j) => Host(
-        j['id'], j['display_name'], j['coins_per_min'],
-        (j['rating'] as num).toDouble(), List<String>.from(j['languages']));
+        j['id'].toString(),
+        j['display_name'].toString(),
+        (j['coins_per_min'] as num).toInt(),
+        (j['rating'] as num).toDouble(),
+        List<String>.from(j['languages'] ?? const []),
+      );
 }
 
 class CoinPack {
-  final int coins, bonus, pricePaise;
-  const CoinPack(this.coins, this.bonus, this.pricePaise);
+  final int id, coins, bonus, pricePaise;
+  const CoinPack(this.id, this.coins, this.bonus, this.pricePaise);
+}
+
+class Me {
+  final String name;
+  final int coins, earningsPaise, todayPaise;
+  const Me(this.name, this.coins, this.earningsPaise, this.todayPaise);
+}
+
+class LogItem {
+  final String title, detail, amount;
+  const LogItem(this.title, this.detail, this.amount);
+}
+
+class CallArgs {
+  final String callId, name;
+  final bool video, asHost;
+  final int rate;
+  const CallArgs({required this.callId, required this.name, required this.video, required this.asHost, required this.rate});
+}
+
+class IncomingCall {
+  final String callId, caller;
+  final bool video;
+  const IncomingCall(this.callId, this.caller, this.video);
 }
