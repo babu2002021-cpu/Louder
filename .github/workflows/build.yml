@@ -1,17 +1,71 @@
-{
-"name": "Build Louder APK",
-"on": {"push": {"branches": ["main"]}, "workflow_dispatch": {}},
-"permissions": {"contents": "write"},
-"jobs": {"build": {"runs-on": "ubuntu-latest", "steps": [
-{"uses": "actions/checkout@v4"},
-{"name": "Unpack project (first run only)", "run": "if [ ! -f pubspec.yaml ] && [ -f louder-flutter.zip ]; then\n  unzip -q louder-flutter.zip\n  cp -r louder/. .\n  rm -rf louder louder-flutter.zip\n  echo FIRST_RUN=1 >> \"$GITHUB_ENV\"\nfi"},
-{"uses": "actions/setup-java@v4", "with": {"distribution": "temurin", "java-version": "17"}},
-{"uses": "subosito/flutter-action@v2", "with": {"flutter-version": "3.24.5", "channel": "stable", "cache": true}},
-{"name": "Create Android files (first run only)", "run": "if [ ! -d android ]; then\n  mkdir /tmp/bak && cp -r lib pubspec.yaml README.md /tmp/bak/\n  flutter create . --platforms=android --org com.louder --project-name louder\n  rm -rf lib test && cp -r /tmp/bak/lib lib\n  cp /tmp/bak/pubspec.yaml pubspec.yaml\n  M=android/app/src/main/AndroidManifest.xml\n  sed -i 's|<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">|&\\n    <uses-permission android:name=\"android.permission.INTERNET\"/>|' $M\n  sed -i 's|android:label=\"louder\"|android:label=\"Louder\"|' $M\nfi"},
-{"run": "flutter pub get"},
-{"name": "Save project files to repo (first run only)", "if": "env.FIRST_RUN == '1'", "run": "git config user.name github-actions\ngit config user.email actions@users.noreply.github.com\ngit add -A\ngit commit -m 'Add Louder Flutter project'\ngit push"},
-{"run": "flutter build apk --release"},
-{"run": "cp build/app/outputs/flutter-apk/app-release.apk louder.apk"},
-{"uses": "softprops/action-gh-release@v2", "with": {"tag_name": "v${{ github.run_number }}", "name": "Louder build ${{ github.run_number }}", "files": "louder.apk"}}
-]}}
-}
+name: Build Louder APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply update zips (update-*.zip in repo root)
+        run: |
+          shopt -s nullglob
+          for f in update-*.zip; do
+            rm -rf /tmp/upd && mkdir /tmp/upd
+            unzip -oq "$f" -d /tmp/upd
+            cp -r /tmp/upd/. .
+            rm -f "$f"
+            echo "Applied $f"
+          done
+
+      - name: Use the fixed signing key (so updates install over the old app)
+        run: |
+          if [ -f ci/debug.keystore ]; then
+            mkdir -p ~/.android
+            cp ci/debug.keystore ~/.android/debug.keystore
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      - name: Add Android permissions
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          for P in INTERNET RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS ACCESS_NETWORK_STATE BLUETOOTH_CONNECT; do
+            grep -q "permission.$P\"" $M || sed -i "0,/<manifest[^>]*>/s//&\n    <uses-permission android:name=\"android.permission.$P\"\/>/" $M
+          done
+          cat $M | head -20
+
+      - run: flutter pub get
+
+      - name: Save changes to the repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Apply update and permissions" && git push)
+
+      - run: flutter build apk --release --split-per-abi --no-shrink
+
+      - run: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk louder.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Louder build ${{ github.run_number }}
+          files: louder.apk
