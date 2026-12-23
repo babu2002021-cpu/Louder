@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../models.dart';
 import '../services/api.dart';
+import '../services/real_api.dart';
 import '../state.dart';
 import '../theme.dart';
 
@@ -15,66 +18,213 @@ class CallScreen extends ConsumerStatefulWidget {
 }
 
 class _CallScreenState extends ConsumerState<CallScreen> {
-  Timer? _t;
+  RtcEngine? _engine;
+  Timer? _tick, _hb;
   int sec = 0;
-  bool muted = false, speaker = false;
+  int? remoteUid, liveCoins;
+  bool muted = false, speaker = false, joined = false, finishing = false;
+  String status = 'Connecting…';
+  String channel = '';
+
+  CallArgs get a => widget.args;
+  bool get mock => a.callId == 'mock';
+  RealApi get api => ref.read(apiProvider) as RealApi;
 
   @override
   void initState() {
     super.initState();
-    _t = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => sec++));
+    speaker = a.video;
+    if (mock) {
+      status = 'Demo call';
+      _startTimer();
+    } else {
+      _boot();
+    }
+  }
+
+  void _startTimer() {
+    if (_tick?.isActive ?? false) return;
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => sec++);
+    });
+  }
+
+  Future<void> _boot() async {
+    try {
+      final perms = await [Permission.microphone, if (a.video) Permission.camera].request();
+      if (perms.values.any((s) => !s.isGranted)) throw ApiError('Microphone and camera permission is needed for calls.');
+      if (!a.asHost) {
+        if (mounted) setState(() => status = 'Ringing…');
+        while (true) {
+          await Future.delayed(const Duration(seconds: 2));
+          if (!mounted || finishing) return;
+          final s = await api.callStatus(a.callId);
+          if (s['status'] == 'active') break;
+          if (s['status'] != 'ringing') {
+            throw ApiError(s['status'] == 'declined' ? 'The host declined the call.' : 'No answer. Try again later.');
+          }
+        }
+      }
+      final info = await api.callToken(a.callId);
+      await _join(info);
+    } catch (e) {
+      _finish(e is ApiError ? e.message : 'Could not start the call: $e');
+    }
+  }
+
+  Future<void> _join(Map<String, dynamic> info) async {
+    channel = info['channel'] as String;
+    final e = createAgoraRtcEngine();
+    _engine = e;
+    await e.initialize(RtcEngineContext(appId: info['appId'] as String, channelProfile: ChannelProfileType.channelProfileCommunication));
+    e.registerEventHandler(RtcEngineEventHandler(
+      onJoinChannelSuccess: (RtcConnection c, int elapsed) {
+        if (mounted) setState(() { joined = true; status = 'Waiting for the other person…'; });
+      },
+      onUserJoined: (RtcConnection c, int uid, int elapsed) {
+        if (mounted) setState(() { remoteUid = uid; status = 'Connected'; });
+        _startTimer();
+      },
+      onUserOffline: (RtcConnection c, int uid, UserOfflineReasonType reason) {
+        _finish('Call ended');
+      },
+    ));
+    await e.enableAudio();
+    if (a.video) {
+      await e.enableVideo();
+      await e.startPreview();
+    }
+    await e.joinChannel(
+      token: info['token'] as String,
+      channelId: channel,
+      uid: info['uid'] as int,
+      options: ChannelMediaOptions(
+        clientRoleType: ClientRoleType.clientRoleBroadcaster,
+        publishMicrophoneTrack: true,
+        publishCameraTrack: a.video,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: a.video,
+      ),
+    );
+    await e.setEnableSpeakerphone(a.video);
+    _hb = Timer.periodic(const Duration(seconds: 8), (_) => _beat());
+  }
+
+  Future<void> _beat() async {
+    try {
+      final r = await api.heartbeat(a.callId);
+      if (r['coins'] != null && mounted) setState(() => liveCoins = (r['coins'] as num).toInt());
+      if (r['status'] != 'active') _finish(r['endReason'] == 'low_balance' ? 'You ran out of coins. Call ended.' : 'Call ended');
+    } catch (_) {}
+  }
+
+  Future<void> _finish(String msg) async {
+    if (finishing) return;
+    finishing = true;
+    _tick?.cancel();
+    _hb?.cancel();
+    if (mock) {
+      final x = ref.read(apiProvider);
+      if (x is MockApi) x.finishMock(a, sec);
+    } else {
+      try { await api.endCall(a.callId); } catch (_) {}
+      try {
+        await _engine?.leaveChannel();
+        await _engine?.release();
+      } catch (_) {}
+      _engine = null;
+    }
+    if (!mounted) return;
+    if (msg.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    context.pop();
   }
 
   @override
   void dispose() {
-    _t?.cancel();
+    _tick?.cancel();
+    _hb?.cancel();
+    if (!finishing) {
+      _engine?.leaveChannel();
+      _engine?.release();
+    }
     super.dispose();
   }
 
   String get clock => '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
 
-  void _end() {
-    _t?.cancel();
-    final api = ref.read(apiProvider);
-    if (api is MockApi) api.finishMock(widget.args, sec);
-    context.pop();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final a = widget.args;
-    final minutes = sec == 0 ? 1 : (sec / 60).ceil();
-    final meter = a.asHost ? '₹${minutes * a.rate * 50 ~/ 100} earned' : '${minutes * a.rate} coins used';
+    final e = _engine;
+    final showVideo = a.video && e != null && joined && remoteUid != null;
     Widget ctl(IconData i, bool on, VoidCallback f) =>
-        RoundBtn(icon: i, bg: on ? Colors.white : Colors.white.withOpacity(.14), fg: on ? C.navy : Colors.white, size: 60, onTap: f);
+        RoundBtn(icon: i, bg: on ? Colors.white : Colors.white.withOpacity(.16), fg: on ? C.navy : Colors.white, size: 60, onTap: f);
+    final controls = Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      ctl(muted ? Icons.mic_off_rounded : Icons.mic_rounded, muted, () {
+        setState(() => muted = !muted);
+        _engine?.muteLocalAudioStream(muted);
+      }),
+      const SizedBox(width: 20),
+      RoundBtn(icon: Icons.call_end_rounded, bg: C.red, fg: Colors.white, size: 72, onTap: () => _finish('')),
+      const SizedBox(width: 20),
+      ctl(Icons.volume_up_rounded, speaker, () {
+        setState(() => speaker = !speaker);
+        _engine?.setEnableSpeakerphone(speaker);
+      }),
+      if (a.video) ...[
+        const SizedBox(width: 20),
+        ctl(Icons.cameraswitch_rounded, false, () => _engine?.switchCamera()),
+      ],
+    ]);
+    final info = Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(a.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 2),
+      Text(remoteUid == null ? status : clock, style: const TextStyle(color: Color(0xFFBFD0FF))),
+      if (!a.asHost && liveCoins != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text('$liveCoins coins left', style: const TextStyle(color: Color(0xFFFDE68A), fontWeight: FontWeight.w600, fontSize: 12)),
+        ),
+    ]);
+
     return PopScope(
       canPop: false,
       child: Scaffold(
-        body: Container(
-          decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.4), radius: 1, colors: [C.blue, C.navy])),
-          child: SafeArea(
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              PulseAvatar(name: a.name),
-              const SizedBox(height: 14),
-              Text(a.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-              Text(clock, style: const TextStyle(color: Color(0xFFBFD0FF), fontSize: 15)),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                decoration: BoxDecoration(color: Colors.white.withOpacity(.10), borderRadius: BorderRadius.circular(99)),
-                child: Text(meter, style: const TextStyle(color: Color(0xFFFDE68A), fontWeight: FontWeight.w600, fontSize: 12)),
+        body: showVideo
+            ? Stack(children: [
+                Positioned.fill(
+                  child: AgoraVideoView(
+                    controller: VideoViewController.remote(
+                      rtcEngine: e!,
+                      canvas: VideoCanvas(uid: remoteUid),
+                      connection: RtcConnection(channelId: channel),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 50,
+                  right: 16,
+                  width: 100,
+                  height: 140,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: AgoraVideoView(controller: VideoViewController(rtcEngine: e!, canvas: VideoCanvas(uid: 0))),
+                  ),
+                ),
+                Positioned(top: 54, left: 16, child: info),
+                Positioned(bottom: 40, left: 0, right: 0, child: controls),
+              ])
+            : Container(
+                decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.4), radius: 1, colors: [C.blue, C.navy])),
+                child: SafeArea(
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    PulseAvatar(name: a.name),
+                    const SizedBox(height: 14),
+                    info,
+                    const SizedBox(height: 46),
+                    controls,
+                  ]),
+                ),
               ),
-              const SizedBox(height: 46),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                ctl(muted ? Icons.mic_off_rounded : Icons.mic_rounded, muted, () => setState(() => muted = !muted)),
-                const SizedBox(width: 22),
-                RoundBtn(icon: Icons.call_end_rounded, bg: C.red, fg: Colors.white, size: 72, onTap: _end),
-                const SizedBox(width: 22),
-                ctl(Icons.volume_up_rounded, speaker, () => setState(() => speaker = !speaker)),
-              ]),
-            ]),
-          ),
-        ),
       ),
     );
   }

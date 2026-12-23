@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'config.dart';
 import 'models.dart';
 import 'services/api.dart';
+import 'services/real_api.dart';
 
-final apiProvider = Provider<Api>((_) => MockApi());
+/// Real server when kBaseUrl is set in lib/config.dart, otherwise demo mode.
+final apiProvider = Provider<Api>((_) => kBaseUrl.isEmpty ? MockApi() : RealApi());
 
 final roleProvider = StateProvider<String>((_) => 'user');
 final userTabProvider = StateProvider<int>((_) => 0);
