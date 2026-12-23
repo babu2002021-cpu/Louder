@@ -1,4 +1,4 @@
-name: Build Louder APK
+ name: Build Louder APK
 
 on:
   push:
@@ -50,6 +50,14 @@ jobs:
             grep -q "permission.$P\"" $M || sed -i "0,/<manifest[^>]*>/s//&\n    <uses-permission android:name=\"android.permission.$P\"\/>/" $M
           done
           cat $M | head -20
+
+      - name: Turn off R8 minify (Agora needs it off)
+        run: |
+          G=android/app/build.gradle
+          if [ -f "$G" ] && ! grep -q "minifyEnabled" "$G"; then
+            sed -i -E 's/^([[:space:]]*)signingConfig[[:space:]]*=?[[:space:]]*signingConfigs\.debug/&\n\1minifyEnabled false\n\1shrinkResources false/' "$G"
+          fi
+          grep -n -B3 -A3 "minifyEnabled" "$G" || sed -n '1,80p' "$G"
 
       - run: flutter pub get
 
