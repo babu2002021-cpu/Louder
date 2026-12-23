@@ -1,79 +1,19 @@
- name: Build Louder APK
-
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Apply update zips (update-*.zip in repo root)
-        run: |
-          shopt -s nullglob
-          for f in update-*.zip; do
-            rm -rf /tmp/upd && mkdir /tmp/upd
-            unzip -oq "$f" -d /tmp/upd
-            cp -r /tmp/upd/. .
-            rm -f "$f"
-            echo "Applied $f"
-          done
-
-      - name: Use the fixed signing key (so updates install over the old app)
-        run: |
-          if [ -f ci/debug.keystore ]; then
-            mkdir -p ~/.android
-            cp ci/debug.keystore ~/.android/debug.keystore
-          fi
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.24.5'
-          channel: stable
-          cache: true
-
-      - name: Add Android permissions
-        run: |
-          M=android/app/src/main/AndroidManifest.xml
-          for P in INTERNET RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS ACCESS_NETWORK_STATE BLUETOOTH_CONNECT; do
-            grep -q "permission.$P\"" $M || sed -i "0,/<manifest[^>]*>/s//&\n    <uses-permission android:name=\"android.permission.$P\"\/>/" $M
-          done
-          cat $M | head -20
-
-      - name: Turn off R8 minify (Agora needs it off)
-        run: |
-          G=android/app/build.gradle
-          if [ -f "$G" ] && ! grep -q "minifyEnabled" "$G"; then
-            sed -i -E 's/^([[:space:]]*)signingConfig[[:space:]]*=?[[:space:]]*signingConfigs\.debug/&\n\1minifyEnabled false\n\1shrinkResources false/' "$G"
-          fi
-          grep -n -B3 -A3 "minifyEnabled" "$G" || sed -n '1,80p' "$G"
-
-      - run: flutter pub get
-
-      - name: Save changes to the repo
-        run: |
-          git config user.name "github-actions"
-          git config user.email "actions@users.noreply.github.com"
-          git add -A
-          git diff --cached --quiet || (git commit -m "Apply update and permissions" && git push)
-
-      - run: flutter build apk --release --split-per-abi --no-shrink
-
-      - run: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk louder.apk
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ github.run_number }}
-          name: Louder build ${{ github.run_number }}
-          files: louder.apk
+ {
+ "name": "Build Louder APK",
+ "on": {"push": {"branches": ["main"]}, "workflow_dispatch": {}},
+ "permissions": {"contents": "write"},
+ "jobs": {"build": {"runs-on": "ubuntu-latest", "steps": [
+  {"uses": "actions/checkout@v4"},
+  {"name": "Apply update zips", "run": "shopt -s nullglob\nfor f in update-*.zip; do\n  rm -rf /tmp/upd\n  mkdir /tmp/upd\n  unzip -oq $f -d /tmp/upd\n  cp -r /tmp/upd/. .\n  rm -f $f\ndone"},
+  {"name": "Fixed signing key", "run": "if [ -f ci/debug.keystore ]; then\n  mkdir -p ~/.android\n  cp ci/debug.keystore ~/.android/debug.keystore\nfi"},
+  {"uses": "actions/setup-java@v4", "with": {"distribution": "temurin", "java-version": "17"}},
+  {"uses": "subosito/flutter-action@v2", "with": {"flutter-version": "3.24.5", "channel": "stable", "cache": true}},
+  {"name": "Android permissions", "run": "M=android/app/src/main/AndroidManifest.xml\nrm -f /tmp/perms.txt\nfor P in INTERNET RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS ACCESS_NETWORK_STATE BLUETOOTH_CONNECT; do\n  grep -q permission.$P $M || echo \"    <uses-permission android:name='android.permission.$P'/>\" >> /tmp/perms.txt\ndone\nif [ -f /tmp/perms.txt ]; then sed -i '/<manifest /r /tmp/perms.txt' $M; fi"},
+  {"name": "Turn off R8", "run": "G=android/app/build.gradle\ngrep -q minifyEnabled $G || sed -i -e '/signingConfig.*signingConfigs.debug/a shrinkResources false' -e '/signingConfig.*signingConfigs.debug/a minifyEnabled false' $G\ngrep -n -B3 -A3 minifyEnabled $G"},
+  {"run": "flutter pub get"},
+  {"name": "Save changes", "run": "git config user.name github-actions\ngit config user.email actions@users.noreply.github.com\ngit add -A\ngit diff --cached --quiet || (git commit -m update && git push)"},
+  {"run": "flutter build apk --release --split-per-abi --no-shrink"},
+  {"run": "cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk louder.apk"},
+  {"uses": "softprops/action-gh-release@v2", "with": {"tag_name": "v${{ github.run_number }}", "name": "Louder build ${{ github.run_number }}", "files": "louder.apk"}}
+ ]}}
+}
