@@ -5,11 +5,9 @@
  "jobs": {"build": {"runs-on": "ubuntu-latest", "steps": [
   {"uses": "actions/checkout@v4"},
   {"name": "Apply update zips", "run": "shopt -s nullglob\nfor f in update-*.zip; do\n  rm -rf /tmp/upd\n  mkdir /tmp/upd\n  unzip -oq $f -d /tmp/upd\n  cp -r /tmp/upd/. .\n  rm -f $f\ndone"},
-  {"name": "Fixed signing key", "run": "if [ -f ci/debug.keystore ]; then\n  mkdir -p ~/.android\n  cp ci/debug.keystore ~/.android/debug.keystore\nfi"},
   {"uses": "actions/setup-java@v4", "with": {"distribution": "temurin", "java-version": "17"}},
   {"uses": "subosito/flutter-action@v2", "with": {"flutter-version": "3.24.5", "channel": "stable", "cache": true}},
-  {"name": "Android permissions", "run": "M=android/app/src/main/AndroidManifest.xml\nrm -f /tmp/perms.txt\nfor P in INTERNET RECORD_AUDIO CAMERA MODIFY_AUDIO_SETTINGS ACCESS_NETWORK_STATE BLUETOOTH_CONNECT; do\n  grep -q permission.$P $M || echo \"    <uses-permission android:name='android.permission.$P'/>\" >> /tmp/perms.txt\ndone\nif [ -f /tmp/perms.txt ]; then sed -i '/<manifest /r /tmp/perms.txt' $M; fi"},
-  {"name": "Turn off R8", "run": "G=android/app/build.gradle\ngrep -q minifyEnabled $G || sed -i -e '/signingConfig.*signingConfigs.debug/a shrinkResources false' -e '/signingConfig.*signingConfigs.debug/a minifyEnabled false' $G\ngrep -n -B3 -A3 minifyEnabled $G"},
+  {"name": "Prepare Android", "run": "if [ -f ci/prep.sh ]; then bash ci/prep.sh; fi"},
   {"run": "flutter pub get"},
   {"name": "Save changes", "run": "git config user.name github-actions\ngit config user.email actions@users.noreply.github.com\ngit add -A\ngit diff --cached --quiet || (git commit -m update && git push)"},
   {"run": "flutter build apk --release --split-per-abi --no-shrink"},
