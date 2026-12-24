@@ -68,18 +68,37 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       final info = await api.callToken(a.callId);
       await _join(info);
     } catch (e) {
-      _finish(e is ApiError ? e.message : 'Could not start the call: $e');
+      var m = e is ApiError ? e.message : 'Could not start the call: $e';
+      if (m == 'Call is not active') m = 'The other person could not connect. Please try again.';
+      _finish(m);
     }
+  }
+
+  Future<RtcEngine> _makeEngine(String appId) async {
+    for (var i = 0; i < 3; i++) {
+      final e = createAgoraRtcEngine();
+      try {
+        await e.initialize(RtcEngineContext(appId: appId, channelProfile: ChannelProfileType.channelProfileCommunication));
+        await Future.delayed(const Duration(milliseconds: 400));
+        await e.getVersion(); // throws if the native engine did not start
+        return e;
+      } catch (_) {
+        try { await e.release(); } catch (_) {}
+        await Future.delayed(const Duration(milliseconds: 600));
+      }
+    }
+    throw ApiError('Voice engine could not start. Close the app fully, open it again and retry.');
   }
 
   Future<void> _join(Map<String, dynamic> info) async {
     var stage = 'create engine';
     try {
       channel = info['channel'] as String;
-      final e = createAgoraRtcEngine();
-      _engine = e;
+      try { await _engine?.release(); } catch (_) {}
+      _engine = null;
       stage = 'initialize';
-      await e.initialize(RtcEngineContext(appId: info['appId'] as String, channelProfile: ChannelProfileType.channelProfileCommunication));
+      final e = await _makeEngine(info['appId'] as String);
+      _engine = e;
       stage = 'event handler';
       e.registerEventHandler(RtcEngineEventHandler(
         onJoinChannelSuccess: (RtcConnection c, int elapsed) {
@@ -101,7 +120,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         },
       ));
       stage = 'enable audio';
-      await e.enableAudio();
+      try { await e.enableAudio(); } catch (_) {}
       if (a.video) {
         stage = 'enable video';
         await e.enableVideo();
