@@ -55,6 +55,7 @@ class RealApi implements Api {
 
   @override
   Future<void> logout() async {
+    try { await _c('DELETE', '/me/fcm'); } catch (_) {}
     token = null;
     final p = await SharedPreferences.getInstance();
     await p.remove('token');
@@ -65,7 +66,7 @@ class RealApi implements Api {
   @override
   Future<Me> me() async {
     final r = await _c('GET', '/me');
-    return Me(r['name'].toString(), (r['coins'] as num).toInt(), (r['earnings_paise'] as num).toInt(), (r['today_paise'] as num).toInt());
+    return Me(r['name'].toString(), (r['coins'] as num).toInt(), (r['earnings_paise'] as num).toInt(), (r['today_paise'] as num).toInt(), online: r['online'] == true);
   }
 
   @override
@@ -125,6 +126,10 @@ class RealApi implements Api {
   @override
   Future<void> declineCall(IncomingCall c) async {
     await _c('POST', '/calls/${c.callId}/decline');
+  }
+
+  Future<void> registerPush(String fcmToken) async {
+    await _c('POST', '/me/fcm', body: {'token': fcmToken});
   }
 
   Future<Map<String, dynamic>> callStatus(String id) async => Map<String, dynamic>.from(await _c('GET', '/calls/$id') as Map);

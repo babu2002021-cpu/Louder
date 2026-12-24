@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../models.dart';
 import '../services/api.dart';
+import '../services/push.dart';
+import '../services/real_api.dart';
 import '../state.dart';
 import '../theme.dart';
 
@@ -32,30 +35,53 @@ class HostShell extends ConsumerWidget {
   }
 }
 
-class IncomingDialog extends StatelessWidget {
+class IncomingDialog extends StatefulWidget {
   final IncomingCall c;
   const IncomingDialog({super.key, required this.c});
   @override
-  Widget build(BuildContext context) => Dialog(
-        backgroundColor: const Color(0xFF0B1450),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            GradAvatar(g: gradFor(c.caller), size: 84),
-            const SizedBox(height: 16),
-            Text(c.caller, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text('Incoming ${c.video ? 'video' : 'voice'} call', style: const TextStyle(color: C.muted)),
-            const SizedBox(height: 22),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              RoundBtn(icon: Icons.call_end, bg: C.red, fg: Colors.white, size: 64, onTap: () => Navigator.pop(context, false)),
-              const SizedBox(width: 36),
-              RoundBtn(icon: Icons.call, bg: C.green, fg: C.ink, size: 64, onTap: () => Navigator.pop(context, true)),
-            ]),
+  State<IncomingDialog> createState() => _IncomingDialogState();
+}
+
+class _IncomingDialogState extends State<IncomingDialog> {
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    HapticFeedback.vibrate();
+    _t = Timer.periodic(const Duration(milliseconds: 1400), (_) => HapticFeedback.vibrate());
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    return Dialog(
+      backgroundColor: const Color(0xFF0B1450),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          GradAvatar(g: gradFor(c.caller), size: 84),
+          const SizedBox(height: 16),
+          Text(c.caller, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text('Incoming ${c.video ? 'video' : 'voice'} call', style: const TextStyle(color: C.muted)),
+          const SizedBox(height: 22),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            RoundBtn(icon: Icons.call_end, bg: C.red, fg: Colors.white, size: 64, onTap: () => Navigator.pop(context, false)),
+            const SizedBox(width: 36),
+            RoundBtn(icon: Icons.call, bg: C.green, fg: C.ink, size: 64, onTap: () => Navigator.pop(context, true)),
           ]),
-        ),
-      );
+        ]),
+      ),
+    );
+  }
 }
 
 class HostHomeTab extends ConsumerStatefulWidget {
@@ -64,14 +90,54 @@ class HostHomeTab extends ConsumerStatefulWidget {
   ConsumerState<HostHomeTab> createState() => _HostHomeTabState();
 }
 
-class _HostHomeTabState extends ConsumerState<HostHomeTab> {
+class _HostHomeTabState extends ConsumerState<HostHomeTab> with WidgetsBindingObserver {
   Timer? _t;
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _restore();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _t?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Coming back from a notification or the lock screen: look for a ringing call right away.
+    if (state == AppLifecycleState.resumed) _poll();
+  }
+
+  void _startPolling() {
+    _t?.cancel();
+    _t = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+  }
+
+  /// After the app restarts: restore the online switch from the server and register this phone for push.
+  Future<void> _restore() async {
+    final api = ref.read(apiProvider);
+    if (api is! RealApi) return;
+    try {
+      final me = await api.me();
+      if (me.online && !ref.read(onlineProvider)) {
+        ref.read(onlineProvider.notifier).state = true;
+        _startPolling();
+      }
+    } catch (_) {}
+    final t = await Push.token();
+    if (t != null) {
+      try { await api.registerPush(t); } catch (_) {}
+    }
+    Push.onTokenRefresh((nt) {
+      api.registerPush(nt).catchError((_) {});
+    });
+    _poll();
   }
 
   void _snack(String m) {
@@ -88,8 +154,10 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> {
 
   Future<void> _ring(IncomingCall c) async {
     _busy = true;
+    Push.ring(c.caller, c.video ? 'video' : 'voice');
     try {
       final ok = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => IncomingDialog(c: c));
+      await Push.stopRing();
       final api = ref.read(apiProvider);
       if (ok == true) {
         final args = await api.acceptCall(c);
@@ -102,6 +170,7 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> {
       _snack(e.message);
     } finally {
       _busy = false;
+      Push.stopRing();
       if (mounted) {
         ref.invalidate(meProvider);
         ref.invalidate(historyProvider);
@@ -114,8 +183,11 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> {
     try {
       await ref.read(apiProvider).setOnline(on);
       ref.read(onlineProvider.notifier).state = on;
-      _t?.cancel();
-      if (on) _t = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+      if (on) {
+        _startPolling();
+      } else {
+        _t?.cancel();
+      }
     } on ApiError catch (e) {
       _snack(e.message);
     }

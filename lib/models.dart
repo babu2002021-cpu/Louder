@@ -22,7 +22,8 @@ class CoinPack {
 class Me {
   final String name;
   final int coins, earningsPaise, todayPaise;
-  const Me(this.name, this.coins, this.earningsPaise, this.todayPaise);
+  final bool online;
+  const Me(this.name, this.coins, this.earningsPaise, this.todayPaise, {this.online = false});
 }
 
 class LogItem {
