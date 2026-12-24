@@ -73,41 +73,57 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   }
 
   Future<void> _join(Map<String, dynamic> info) async {
-    channel = info['channel'] as String;
-    final e = createAgoraRtcEngine();
-    _engine = e;
-    await e.initialize(RtcEngineContext(appId: info['appId'] as String, channelProfile: ChannelProfileType.channelProfileCommunication));
-    e.registerEventHandler(RtcEngineEventHandler(
-      onJoinChannelSuccess: (RtcConnection c, int elapsed) {
-        if (mounted) setState(() { joined = true; status = 'Waiting for the other person…'; });
-      },
-      onUserJoined: (RtcConnection c, int uid, int elapsed) {
-        if (mounted) setState(() { remoteUid = uid; status = 'Connected'; });
-        _startTimer();
-      },
-      onUserOffline: (RtcConnection c, int uid, UserOfflineReasonType reason) {
-        _finish('Call ended');
-      },
-    ));
-    await e.enableAudio();
-    if (a.video) {
-      await e.enableVideo();
-      await e.startPreview();
+    var stage = 'create engine';
+    try {
+      channel = info['channel'] as String;
+      final e = createAgoraRtcEngine();
+      _engine = e;
+      stage = 'initialize';
+      await e.initialize(RtcEngineContext(appId: info['appId'] as String, channelProfile: ChannelProfileType.channelProfileCommunication));
+      stage = 'event handler';
+      e.registerEventHandler(RtcEngineEventHandler(
+        onJoinChannelSuccess: (RtcConnection c, int elapsed) {
+          if (mounted) setState(() { joined = true; status = 'Waiting for the other person…'; });
+          // Speaker route can only be set after the join is complete.
+          () async {
+            try { await e.setEnableSpeakerphone(a.video); } catch (_) {}
+          }();
+        },
+        onUserJoined: (RtcConnection c, int uid, int elapsed) {
+          if (mounted) setState(() { remoteUid = uid; status = 'Connected'; });
+          _startTimer();
+        },
+        onUserOffline: (RtcConnection c, int uid, UserOfflineReasonType reason) {
+          _finish('Call ended');
+        },
+        onError: (ErrorCodeType err, String msg) {
+          debugPrint('Agora error $err $msg');
+        },
+      ));
+      stage = 'enable audio';
+      await e.enableAudio();
+      if (a.video) {
+        stage = 'enable video';
+        await e.enableVideo();
+        try { await e.startPreview(); } catch (_) {}
+      }
+      stage = 'join channel';
+      await e.joinChannel(
+        token: info['token'] as String,
+        channelId: channel,
+        uid: info['uid'] as int,
+        options: ChannelMediaOptions(
+          clientRoleType: ClientRoleType.clientRoleBroadcaster,
+          publishMicrophoneTrack: true,
+          publishCameraTrack: a.video,
+          autoSubscribeAudio: true,
+          autoSubscribeVideo: a.video,
+        ),
+      );
+      _hb = Timer.periodic(const Duration(seconds: 8), (_) => _beat());
+    } catch (err) {
+      throw ApiError('Call setup failed at "$stage": $err');
     }
-    await e.joinChannel(
-      token: info['token'] as String,
-      channelId: channel,
-      uid: info['uid'] as int,
-      options: ChannelMediaOptions(
-        clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        publishMicrophoneTrack: true,
-        publishCameraTrack: a.video,
-        autoSubscribeAudio: true,
-        autoSubscribeVideo: a.video,
-      ),
-    );
-    await e.setEnableSpeakerphone(a.video);
-    _hb = Timer.periodic(const Duration(seconds: 8), (_) => _beat());
   }
 
   Future<void> _beat() async {
