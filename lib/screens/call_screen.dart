@@ -25,6 +25,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   bool muted = false, speaker = false, joined = false, finishing = false;
   String status = 'Connecting…';
   String channel = '';
+  String lastAgoraErr = '';
 
   CallArgs get a => widget.args;
   bool get mock => a.callId == 'mock';
@@ -96,8 +97,13 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       channel = info['channel'] as String;
       try { await _engine?.release(); } catch (_) {}
       _engine = null;
+      final appId = (info['appId'] as String).trim();
+      final token = (info['token'] as String).trim();
+      if (appId.length != 32) {
+        throw ApiError('The Agora App ID saved on the server looks wrong (${appId.length} characters, it must be 32). Fix AGORA_APP_ID in Render.');
+      }
       stage = 'initialize';
-      final e = await _makeEngine(info['appId'] as String);
+      final e = await _makeEngine(appId);
       _engine = e;
       stage = 'event handler';
       e.registerEventHandler(RtcEngineEventHandler(
@@ -116,7 +122,13 @@ class _CallScreenState extends ConsumerState<CallScreen> {
           _finish('Call ended');
         },
         onError: (ErrorCodeType err, String msg) {
+          lastAgoraErr = '${err.name} $msg';
           debugPrint('Agora error $err $msg');
+        },
+        onConnectionStateChanged: (RtcConnection c, ConnectionStateType st, ConnectionChangedReasonType reason) {
+          if (st == ConnectionStateType.connectionStateFailed) {
+            _finish('Agora connection failed: ${reason.name}');
+          }
         },
       ));
       stage = 'enable audio';
@@ -128,7 +140,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       }
       stage = 'join channel';
       await e.joinChannel(
-        token: info['token'] as String,
+        token: token,
         channelId: channel,
         uid: info['uid'] as int,
         options: ChannelMediaOptions(
@@ -141,7 +153,10 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       );
       _hb = Timer.periodic(const Duration(seconds: 8), (_) => _beat());
     } catch (err) {
-      throw ApiError('Call setup failed at "$stage": $err');
+      if (err is ApiError) rethrow;
+      final extra = lastAgoraErr.isEmpty ? '' : ' | $lastAgoraErr';
+      final idInfo = ' | appId ${(info['appId'] as String).trim().length} chars';
+      throw ApiError('Call setup failed at "$stage": $err$extra$idInfo');
     }
   }
 
