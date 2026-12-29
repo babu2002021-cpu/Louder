@@ -186,7 +186,7 @@ class WalletTab extends ConsumerWidget {
       const SizedBox(height: 18),
       const Text('Recharge', style: TextStyle(color: C.muted, fontSize: 12)),
       const SizedBox(height: 2),
-      const Text('Test top-up for now. UPI checkout arrives with the payment gateway.', style: TextStyle(color: C.muted, fontSize: 11)),
+      const Text('Pay securely with UPI, cards or netbanking.', style: TextStyle(color: C.muted, fontSize: 11)),
       const SizedBox(height: 10),
       for (final p in kPacks)
         GestureDetector(

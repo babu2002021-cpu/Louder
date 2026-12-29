@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../models.dart';
 import 'api.dart';
+import 'pay.dart';
 
 class RealApi implements Api {
   final Dio _d = Dio(BaseOptions(
@@ -77,7 +78,28 @@ class RealApi implements Api {
 
   @override
   Future<void> topUp(CoinPack p) async {
-    await _c('POST', '/dev/credit', body: {'packId': p.id});
+    Map<String, dynamic> order;
+    try {
+      order = Map<String, dynamic>.from(await _c('POST', '/payments/order', body: {'packId': p.id}) as Map);
+    } on ApiError catch (e) {
+      // Razorpay is not switched on yet on the server: fall back to the free test top-up.
+      if (e.message.contains('not configured')) {
+        await _c('POST', '/dev/credit', body: {'packId': p.id});
+        return;
+      }
+      rethrow;
+    }
+    final result = await PayService.pay(
+      keyId: order['keyId'].toString(),
+      orderId: order['orderId'].toString(),
+      amountPaise: (order['amount'] as num).toInt(),
+    );
+    try {
+      await _c('POST', '/payments/verify', body: result);
+    } on ApiError {
+      // The server also hears about the payment from Razorpay by itself.
+      throw ApiError('Payment received. Your coins will appear within a minute. Pull down to refresh.');
+    }
   }
 
   @override
