@@ -43,3 +43,9 @@ class IncomingCall {
   final bool video;
   const IncomingCall(this.callId, this.caller, this.video);
 }
+
+class PayoutItem {
+  final int rupees;
+  final String status; // requested | paid | rejected
+  const PayoutItem(this.rupees, this.status);
+}

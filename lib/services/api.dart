@@ -21,8 +21,9 @@ abstract class Api {
   Future<void> topUp(CoinPack p);
   Future<List<LogItem>> history();
   Future<void> setOnline(bool on);
-  Future<List<int>> payouts();
-  Future<void> withdraw();
+  Future<List<PayoutItem>> payouts();
+  Future<void> withdraw({String? upiId});
+  Future<String> savedUpi();
   Future<CallArgs> startCall(Host h, bool video);
   Future<IncomingCall?> incoming();
   Future<CallArgs> acceptCall(IncomingCall c);
@@ -34,7 +35,7 @@ abstract class Api {
 class MockApi implements Api {
   int coins = 120, earn = 0, today = 0;
   final List<LogItem> log = [];
-  final List<int> paid = [];
+  final List<PayoutItem> paid = [];
   static const _hosts = [
     Host('1', 'Priya', 6, 4.9, ['Tamil', 'English']),
     Host('2', 'Kavya', 8, 4.8, ['Tamil', 'Hindi']),
@@ -63,12 +64,15 @@ class MockApi implements Api {
   Future<void> setOnline(bool on) async {}
 
   @override
-  Future<List<int>> payouts() async => List.of(paid);
+  Future<List<PayoutItem>> payouts() async => List.of(paid);
 
   @override
-  Future<void> withdraw() async {
+  Future<String> savedUpi() async => '';
+
+  @override
+  Future<void> withdraw({String? upiId}) async {
     if (earn < 4000) throw ApiError('Minimum withdrawal is ₹40');
-    paid.insert(0, earn ~/ 100);
+    paid.insert(0, PayoutItem(earn ~/ 100, 'requested'));
     earn = 0;
   }
 

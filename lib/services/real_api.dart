@@ -114,14 +114,22 @@ class RealApi implements Api {
   }
 
   @override
-  Future<List<int>> payouts() async {
+  Future<List<PayoutItem>> payouts() async {
     final r = await _c('GET', '/host/earnings');
-    return (r['payouts'] as List).map((e) => (e as num).toInt() ~/ 100).toList();
+    return (r['payout_items'] as List)
+        .map((e) => PayoutItem((e['amount_paise'] as num).toInt() ~/ 100, e['status'].toString()))
+        .toList();
   }
 
   @override
-  Future<void> withdraw() async {
-    await _c('POST', '/host/withdraw');
+  Future<String> savedUpi() async {
+    final r = await _c('GET', '/host/earnings');
+    return (r['upi_id'] ?? '').toString();
+  }
+
+  @override
+  Future<void> withdraw({String? upiId}) async {
+    await _c('POST', '/host/withdraw', body: {'upiId': upiId ?? ''});
   }
 
   // ----- calls -----

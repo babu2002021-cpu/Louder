@@ -264,10 +264,55 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> with WidgetsBindingOb
 
 class EarningsTab extends ConsumerWidget {
   const EarningsTab({super.key});
+
+  Future<void> _withdraw(BuildContext context, WidgetRef ref, int earn) async {
+    final api = ref.read(apiProvider);
+    var saved = '';
+    try {
+      saved = await api.savedUpi();
+    } catch (_) {}
+    if (!context.mounted) return;
+    final ctrl = TextEditingController(text: saved);
+    final upi = await showDialog<String>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0B1450),
+        title: const Text('Withdraw to UPI'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('₹${earn ~/ 100} will be sent to this UPI ID within 24 hours.', style: const TextStyle(fontSize: 12, color: C.muted)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'UPI ID', hintText: 'name@okhdfcbank', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 8),
+          const Text('Check the UPI ID carefully. It must be in your own name.', style: TextStyle(fontSize: 11, color: Color(0xFFFDE68A))),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dctx, ctrl.text.trim()), child: const Text('Withdraw')),
+        ],
+      ),
+    );
+    if (upi == null || upi.isEmpty) return;
+    try {
+      await api.withdraw(upiId: upi);
+      ref.invalidate(meProvider);
+      ref.invalidate(payoutsProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Withdrawal requested. You will get the money within 24 hours.')));
+      }
+    } on ApiError catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final earn = ref.watch(meProvider).valueOrNull?.earningsPaise ?? 0;
-    final paid = ref.watch(payoutsProvider).valueOrNull ?? const <int>[];
+    final paid = ref.watch(payoutsProvider).valueOrNull ?? const <PayoutItem>[];
     final log = ref.watch(historyProvider).valueOrNull ?? const <LogItem>[];
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
       const Text('Earnings', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
@@ -288,19 +333,8 @@ class EarningsTab extends ConsumerWidget {
         height: 52,
         child: FilledButton(
           style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: C.ink, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-          onPressed: earn < 4000
-              ? null
-              : () async {
-                  try {
-                    await ref.read(apiProvider).withdraw();
-                    ref.invalidate(meProvider);
-                    ref.invalidate(payoutsProvider);
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Withdrawal requested')));
-                  } on ApiError catch (e) {
-                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-                  }
-                },
-          child: Text(earn < 4000 ? 'Earn ₹40 minimum to withdraw' : 'Withdraw to bank', style: const TextStyle(fontWeight: FontWeight.w700)),
+          onPressed: earn < 4000 ? null : () => _withdraw(context, ref, earn),
+          child: Text(earn < 4000 ? 'Earn ₹40 minimum to withdraw' : 'Withdraw to UPI', style: const TextStyle(fontWeight: FontWeight.w700)),
         ),
       ),
       const SizedBox(height: 18),
@@ -310,8 +344,11 @@ class EarningsTab extends ConsumerWidget {
       for (final p in paid)
         Glass(
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text('₹$p', style: const TextStyle(fontWeight: FontWeight.w600)),
-            const Text('Requested', style: TextStyle(color: C.mint, fontWeight: FontWeight.w600, fontSize: 12)),
+            Text('₹${p.rupees}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(
+              p.status == 'paid' ? 'Paid ✓' : p.status == 'rejected' ? 'Returned to wallet' : 'Processing',
+              style: TextStyle(color: p.status == 'paid' ? C.mint : p.status == 'rejected' ? C.red : C.gold, fontWeight: FontWeight.w600, fontSize: 12),
+            ),
           ]),
         ),
       const SizedBox(height: 14),
