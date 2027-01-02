@@ -180,6 +180,11 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> with WidgetsBindingOb
 
   Future<void> _toggle() async {
     final on = !ref.read(onlineProvider);
+    final kycOk = ref.read(kycStatusProvider).valueOrNull == 'approved';
+    if (on && !kycOk) {
+      _snack('KYC முடிச்சதுக்கு பிறகு online ஆகலாம்.');
+      return;
+    }
     try {
       await ref.read(apiProvider).setOnline(on);
       ref.read(onlineProvider.notifier).state = on;
@@ -197,6 +202,8 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final online = ref.watch(onlineProvider);
     final me = ref.watch(meProvider).valueOrNull;
+    final kyc = ref.watch(kycStatusProvider).valueOrNull ?? 'pending';
+    final approved = kyc == 'approved';
     final api = ref.read(apiProvider);
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
       Row(children: [
@@ -208,40 +215,35 @@ class _HostHomeTabState extends ConsumerState<HostHomeTab> with WidgetsBindingOb
         ),
         CoinChip(text: rupees(me?.earningsPaise ?? 0), onTap: () => ref.read(hostTabProvider.notifier).state = 1),
       ]),
-      const SizedBox(height: 26),
+      const SizedBox(height: 22),
       Column(children: [
         const Text('Today’s earnings', style: TextStyle(color: C.muted, fontSize: 12)),
-        Text(rupees(me?.todayPaise ?? 0), style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: C.mint)),
+        Text(rupees(me?.todayPaise ?? 0), style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800, color: C.mint)),
       ]),
-      const SizedBox(height: 24),
-      Center(
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 500),
-          width: 220,
-          height: 220,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const RadialGradient(colors: [Color(0xFF2563EB), C.blue, Color(0xFF14308F)]),
-            boxShadow: [
-              BoxShadow(color: (online ? C.mint : C.blue).withOpacity(.22), blurRadius: 40, spreadRadius: online ? 18 : 8),
-            ],
-          ),
-          child: Center(
-            child: GestureDetector(
-              onTap: _toggle,
-              child: Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: online ? C.mint : Colors.white),
-                child: Icon(Icons.power_settings_new_rounded, size: 36, color: online ? C.ink : C.blue),
-              ),
-            ),
-          ),
-        ),
-      ),
       const SizedBox(height: 22),
-      Center(child: Text(online ? 'You are online. Users can call you.' : 'You are offline. Tap to go online.', style: const TextStyle(color: C.muted))),
-      const SizedBox(height: 12),
+      Glass(
+        padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(online ? 'You are online' : 'You are offline', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 3),
+              Text(
+                !approved
+                    ? 'KYC முடிச்சதுக்கு பிறகு online ஆகலாம்.'
+                    : (online ? 'Users can call you now.' : 'Turn on to receive calls.'),
+                style: TextStyle(fontSize: 11, color: approved ? C.muted : C.gold),
+              ),
+            ]),
+          ),
+          Switch(
+            value: online,
+            activeColor: C.mint,
+            onChanged: approved ? (_) => _toggle() : null,
+          ),
+        ]),
+      ),
+      const SizedBox(height: 14),
       if (online && api is MockApi)
         Center(
           child: TextButton(
@@ -370,44 +372,133 @@ class EarningsTab extends ConsumerWidget {
 
 class ProfileTab extends ConsumerWidget {
   const ProfileTab({super.key});
+
+  static const _guidelines =
+      '1. 18+ only. Do not give a false age.\n'
+      '2. No nudity, sexual requests, threats or pressure for money.\n'
+      '3. Do not share phone numbers, social IDs or UPI IDs with users outside the app.\n'
+      '4. Do not record or share calls or screenshots of people without consent.\n'
+      '5. No spam, fake profiles or abuse.\n\n'
+      'Breaking these rules can lead to a warning, suspension or a permanent ban. Use Report to tell us about a problem.';
+
+  void _snack(BuildContext context, String m) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  void _dialog(BuildContext context, String title, String body) {
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0B1450),
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(body, style: const TextStyle(fontSize: 13, height: 1.5))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  Widget _tile(String title, String sub, IconData icon, VoidCallback onTap, {Color? color}) => GestureDetector(
+        onTap: onTap,
+        child: Glass(
+          child: Row(children: [
+            Icon(icon, color: color ?? C.mint, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+                Text(sub, style: const TextStyle(fontSize: 11, color: C.muted)),
+              ]),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: C.muted),
+          ]),
+        ),
+      );
+
+  Widget _quick(String label, IconData icon, VoidCallback onTap) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              color: Colors.white.withOpacity(.06),
+              border: Border.all(color: Colors.white.withOpacity(.1)),
+            ),
+            child: Column(children: [
+              Icon(icon, color: C.mint, size: 22),
+              const SizedBox(height: 6),
+              Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = ref.watch(meProvider).valueOrNull?.name ?? 'Host';
-    Widget row(String t, String s) => Glass(
-          child: Row(children: [
+    final kyc = ref.watch(kycStatusProvider).valueOrNull ?? 'pending';
+    final dnd = ref.watch(dndProvider);
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
+      const Text('My Profile', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 14),
+      Glass(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          Row(children: [
+            GradAvatar(g: gradFor(name), size: 64),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t, style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(s, style: const TextStyle(fontSize: 11, color: C.muted)),
+                Text(name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                Text(
+                  kyc == 'approved' ? '✓ Verified host' : 'Verification pending',
+                  style: TextStyle(color: kyc == 'approved' ? C.mint : C.gold, fontSize: 11),
+                ),
               ]),
             ),
           ]),
-        );
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
-      const Text('Profile', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 14),
-      Glass(
-        child: Row(children: [
-          GradAvatar(g: gradFor(name)),
-          const SizedBox(width: 14),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const Text('✓ KYC verified', style: TextStyle(color: C.mint, fontSize: 11)),
+          const SizedBox(height: 16),
+          Row(children: [
+            _quick('Earnings', Icons.account_balance_wallet_rounded, () => ref.read(hostTabProvider.notifier).state = 1),
+            _quick('History', Icons.history_rounded, () => ref.read(hostTabProvider.notifier).state = 1),
+            _quick('Blocked', Icons.block_rounded, () => _snack(context, 'You have not blocked anyone.')),
           ]),
         ]),
       ),
-      row('Host anonymity', 'Your phone number is never shown to users.'),
-      row('Blocked users', 'You haven’t blocked anyone.'),
-      row('Report a user', 'Reports are reviewed within 24 hours.'),
+      const SizedBox(height: 14),
+      const Text('Settings & Support', style: TextStyle(fontSize: 13, color: C.muted)),
       const SizedBox(height: 8),
-      OutlinedButton(
-        onPressed: () async {
-          await ref.read(apiProvider).logout();
-          ref.read(onlineProvider.notifier).state = false;
-          if (context.mounted) context.go('/login');
-        },
-        child: const Text('Log out'),
+      _tile('Help & Support', 'Contact us for any problem', Icons.help_outline_rounded,
+          () => _dialog(context, 'Help & Support', 'Email: support@louder.example\n\nWe reply within 24 hours.')),
+      Glass(
+        child: Row(children: [
+          const Icon(Icons.do_not_disturb_on_outlined, color: C.mint, size: 22),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Do Not Disturb', style: TextStyle(fontWeight: FontWeight.w600)),
+              Text('Stop ring alerts while you are busy', style: TextStyle(fontSize: 11, color: C.muted)),
+            ]),
+          ),
+          Switch(
+            value: dnd,
+            activeColor: C.green,
+            onChanged: (v) => ref.read(dndProvider.notifier).state = v,
+          ),
+        ]),
       ),
+      _tile('Community Guidelines', 'How we expect people to behave', Icons.shield_outlined,
+          () => _dialog(context, 'Community Guidelines', _guidelines)),
+      _tile('Account Privacy', 'Your data and deleting your account', Icons.lock_outline_rounded,
+          () => _dialog(context, 'Account Privacy',
+              'Your phone number and ID photos are never shown to users.\n\nPersonal data is removed when you delete your account. Payment records are kept as the law requires.')),
+      _tile('Delete account', 'Permanently remove your account', Icons.delete_outline_rounded,
+          () => _snack(context, 'Delete account will be added in the next update.'), color: C.red),
+      _tile('Log out', 'Sign out from this phone', Icons.logout_rounded, () async {
+        await ref.read(apiProvider).logout();
+        ref.read(onlineProvider.notifier).state = false;
+        if (context.mounted) context.go('/login');
+      }),
     ]);
   }
 }

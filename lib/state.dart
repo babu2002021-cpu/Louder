@@ -20,3 +20,6 @@ final hostsProvider = FutureProvider.autoDispose<List<Host>>((ref) {
   final lang = ref.watch(languageProvider);
   return ref.read(apiProvider).hosts(lang);
 });
+
+final kycStatusProvider = FutureProvider.autoDispose<String>((ref) => ref.read(apiProvider).kycStatus());
+final dndProvider = StateProvider<bool>((_) => false);

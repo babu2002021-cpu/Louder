@@ -109,6 +109,12 @@ class RealApi implements Api {
   }
 
   @override
+  Future<String> kycStatus() async {
+    final r = await _c('GET', '/host/kyc');
+    return (r['status'] ?? 'pending').toString();
+  }
+
+  @override
   Future<void> setOnline(bool on) async {
     await _c('POST', '/host/online', body: {'online': on});
   }

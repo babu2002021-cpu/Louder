@@ -21,6 +21,7 @@ abstract class Api {
   Future<void> topUp(CoinPack p);
   Future<List<LogItem>> history();
   Future<void> setOnline(bool on);
+  Future<String> kycStatus();
   Future<List<PayoutItem>> payouts();
   Future<void> withdraw({String? upiId});
   Future<String> savedUpi();
@@ -59,6 +60,9 @@ class MockApi implements Api {
 
   @override
   Future<List<LogItem>> history() async => List.of(log);
+
+  @override
+  Future<String> kycStatus() async => 'approved';
 
   @override
   Future<void> setOnline(bool on) async {}
