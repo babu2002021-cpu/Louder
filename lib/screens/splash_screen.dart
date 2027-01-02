@@ -23,6 +23,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final api = ref.read(apiProvider);
     if (api is RealApi) {
       await api.load();
+      ref.read(roleProvider.notifier).state = api.role;
       if (api.token != null) {
         try {
           await api.me();

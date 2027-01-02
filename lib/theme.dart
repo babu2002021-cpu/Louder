@@ -34,13 +34,20 @@ class LouderBg extends StatelessWidget {
   final Widget child;
   const LouderBg({super.key, required this.child});
   @override
-  Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          color: C.navy,
-          gradient: RadialGradient(center: Alignment(.9, -1.1), radius: 1.1, colors: [Color(0x8C2563EB), Color(0x00060B2C)]),
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: t.scaffoldBackgroundColor,
+        gradient: RadialGradient(
+          center: const Alignment(.9, -1.1),
+          radius: 1.1,
+          colors: [t.colorScheme.primary.withOpacity(.45), t.scaffoldBackgroundColor.withOpacity(0)],
         ),
-        child: child,
-      );
+      ),
+      child: child,
+    );
+  }
 }
 
 class Glass extends StatelessWidget {
@@ -228,4 +235,16 @@ class _PulseAvatarState extends State<PulseAvatar> with SingleTickerProviderStat
           GradAvatar(g: gradFor(widget.name), size: 120),
         ]),
       );
+}
+
+/// Users get the blue-navy theme. Hosts get a separate deep-green theme with green accents.
+ThemeData louderThemeFor(String role) {
+  final host = role == 'host';
+  final accent = host ? C.green : C.blue;
+  final bg = host ? const Color(0xFF031A16) : C.navy;
+  final base = louderTheme();
+  return base.copyWith(
+    scaffoldBackgroundColor: bg,
+    colorScheme: base.colorScheme.copyWith(primary: accent, secondary: host ? C.mint : C.green, surface: bg),
+  );
 }

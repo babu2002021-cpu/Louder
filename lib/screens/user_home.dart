@@ -15,14 +15,14 @@ class UserShell extends ConsumerWidget {
     return Scaffold(
       extendBody: true,
       body: LouderBg(
-        child: SafeArea(bottom: false, child: IndexedStack(index: i, children: const [HostsTab(), WalletTab(), RecentTab()])),
+        child: SafeArea(bottom: false, child: IndexedStack(index: i, children: const [HostsTab(), PackagesTab(), RecentTab()])),
       ),
       bottomNavigationBar: GlassNav(
         index: i,
         onTap: (v) => ref.read(userTabProvider.notifier).state = v,
         items: const [
           NavItem(Icons.people_alt_rounded, 'Hosts'),
-          NavItem(Icons.account_balance_wallet_rounded, 'Wallet'),
+          NavItem(Icons.local_offer_rounded, 'Packages'),
           NavItem(Icons.history_rounded, 'Recent'),
         ],
       ),
@@ -150,8 +150,10 @@ class HostCard extends StatelessWidget {
       );
 }
 
-class WalletTab extends ConsumerWidget {
-  const WalletTab({super.key});
+class PackagesTab extends ConsumerWidget {
+  const PackagesTab({super.key});
+
+  String _tag(CoinPack p) => p.id == 3 ? 'Most popular' : (p.id == 4 ? 'Best value' : '');
 
   Future<void> _buy(BuildContext context, WidgetRef ref, CoinPack p) async {
     try {
@@ -169,7 +171,7 @@ class WalletTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final coins = ref.watch(meProvider).valueOrNull?.coins ?? 0;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 110), children: [
-      const Text('Wallet', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+      const Text('Packages', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
       const SizedBox(height: 14),
       Container(
         padding: const EdgeInsets.all(20),
@@ -183,42 +185,56 @@ class WalletTab extends ConsumerWidget {
           Text('$coins coins', style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w800)),
         ]),
       ),
-      const SizedBox(height: 18),
-      const Text('Recharge', style: TextStyle(color: C.muted, fontSize: 12)),
+      const SizedBox(height: 20),
+      const Text('Buy coins', style: TextStyle(color: C.muted, fontSize: 12)),
       const SizedBox(height: 2),
-      const Text('Pay securely with UPI, cards or netbanking.', style: TextStyle(color: C.muted, fontSize: 11)),
-      const SizedBox(height: 10),
-      for (final p in kPacks)
-        GestureDetector(
-          onTap: () => _buy(context, ref, p),
-          child: Glass(
-            padding: const EdgeInsets.all(16),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Text('${p.coins} coins', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                    if (p.id == 2 || p.id == 4) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(color: C.gold, borderRadius: BorderRadius.circular(99)),
-                        child: Text(p.id == 2 ? 'Popular' : 'Best value', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF3A2000))),
-                      ),
-                    ],
-                  ]),
-                  Text(p.bonus > 0 ? '+${p.bonus} bonus' : 'No bonus', style: const TextStyle(fontSize: 12, color: C.muted)),
-                ]),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                decoration: BoxDecoration(color: C.green, borderRadius: BorderRadius.circular(99)),
-                child: Text('₹${p.pricePaise ~/ 100}', style: const TextStyle(fontWeight: FontWeight.w700, color: C.ink)),
-              ),
+      const Text('1 coin = ₹1. Pay with UPI, cards or netbanking.', style: TextStyle(color: C.muted, fontSize: 11)),
+      const SizedBox(height: 12),
+      for (final p in kPacks) _packCard(context, ref, p),
+    ]);
+  }
+
+  Widget _packCard(BuildContext context, WidgetRef ref, CoinPack p) {
+    final tag = _tag(p);
+    final best = p.id == 4;
+    return GestureDetector(
+      onTap: () => _buy(context, ref, p),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(colors: best
+              ? [C.green.withOpacity(.22), C.green.withOpacity(.05)]
+              : [Colors.white.withOpacity(.10), Colors.white.withOpacity(.04)]),
+          border: Border.all(color: best ? C.green.withOpacity(.6) : Colors.white.withOpacity(.10)),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Text('${p.coins} coins', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                if (tag.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: C.gold, borderRadius: BorderRadius.circular(99)),
+                    child: Text(tag, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF3A2000))),
+                  ),
+                ],
+              ]),
+              const SizedBox(height: 3),
+              Text(p.bonus > 0 ? '+${p.bonus} bonus coins' : 'No bonus', style: const TextStyle(fontSize: 12, color: C.muted)),
             ]),
           ),
-        ),
-    ]);
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(color: C.green, borderRadius: BorderRadius.circular(99)),
+            child: Text('₹${p.pricePaise ~/ 100}', style: const TextStyle(fontWeight: FontWeight.w800, color: C.ink)),
+          ),
+        ]),
+      ),
+    );
   }
 }
 

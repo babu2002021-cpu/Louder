@@ -2,10 +2,10 @@ import 'dart:math';
 import '../models.dart';
 
 const kPacks = [
-  CoinPack(1, 50, 0, 4900),
-  CoinPack(2, 120, 10, 9900),
-  CoinPack(3, 300, 40, 24900),
-  CoinPack(4, 700, 120, 49900),
+  CoinPack(1, 149, 0, 14900),
+  CoinPack(2, 249, 20, 24900),
+  CoinPack(3, 399, 32, 39900),
+  CoinPack(4, 699, 56, 69900),
 ];
 
 class ApiError implements Exception {
